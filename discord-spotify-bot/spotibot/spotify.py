@@ -27,6 +27,9 @@ SCOPES = " ".join([
 ])
 
 
+LOGIN_AGAIN = "The Spotify login has expired. Close the bot and start it again to log back in."
+
+
 class SpotifyError(Exception):
     """An error with a message that is fine to show to users."""
 
@@ -122,15 +125,16 @@ class Spotify:
             if self.token.get("access_token") != stale:
                 return  # someone else refreshed while we waited
             if not self.token.get("refresh_token"):
-                raise AuthError("Spotify isn't connected. Run `python login.py` on the bot's computer, then restart it.")
+                raise AuthError(LOGIN_AGAIN)
             async with self.http.post(self.token_url, data={
                 "grant_type": "refresh_token",
                 "refresh_token": self.token["refresh_token"],
                 "client_id": self.client_id,
             }) as r:
                 body = await self._json(r)
-                if r.status in (400, 401):
-                    raise AuthError("The Spotify login expired. Run `python login.py` again, then restart the bot.")
+                if body.get("error") == "invalid_grant":
+                    self.token_file.unlink(missing_ok=True)  # so start.py asks to log in again
+                    raise AuthError(LOGIN_AGAIN)
                 if r.status != 200:
                     raise SpotifyError(f"Spotify's login server returned an error ({r.status}).")
             # PKCE refresh tokens rotate: always keep the newest one.
@@ -178,7 +182,7 @@ class Spotify:
                     await self._refresh(token)
                     continue
                 self._raise(r, data)
-        raise AuthError("Spotify rejected the login. Run `python login.py` again, then restart the bot.")
+        raise AuthError(LOGIN_AGAIN)
 
     def _raise(self, r: aiohttp.ClientResponse, data: dict):
         err = data.get("error")
@@ -195,7 +199,7 @@ class Spotify:
             self._blocked_until = time.monotonic() + delay
             raise RateLimited(delay)
         if r.status == 401:
-            raise AuthError("Spotify rejected the login. Run `python login.py` again, then restart the bot.")
+            raise AuthError(LOGIN_AGAIN)
         if reason == "NO_ACTIVE_DEVICE" or (r.status == 404 and "device" in str(message).lower()):
             raise NoDevice("Spotify isn't active anywhere. Open Spotify and press play on something first.")
         if reason == "PREMIUM_REQUIRED":

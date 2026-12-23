@@ -93,7 +93,7 @@ def main() -> None:
         "access_token": token["access_token"], "refresh_token": token["refresh_token"],
         "expires_at": time.time() + token["expires_in"],
     }, private=True)
-    print("Spotify connected! Now start the bot with: python bot.py")
+    print("Spotify connected!")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import sys
 
 import aiohttp
 import discord
+import imageio_ffmpeg
 from discord.ext import commands
 from dotenv import load_dotenv
 
@@ -160,16 +161,34 @@ class SpotiBot(commands.Bot):
                 log.warning("Couldn't send a notice: %s", e)
 
 
+def load_opus() -> None:
+    """Discord voice needs the Opus library. Windows has it built in; elsewhere help find it."""
+    try:
+        discord.opus.Encoder()
+        return
+    except discord.opus.OpusNotLoaded:
+        pass
+    for path in ("/opt/homebrew/lib/libopus.dylib", "/usr/local/lib/libopus.dylib"):
+        if os.path.exists(path):
+            discord.opus.load_opus(path)
+            return
+    sys.exit("One more thing is needed for sound. On a Mac, install Homebrew from https://brew.sh and run: "
+             "brew install opus\nOn Linux, run: sudo apt install libopus0\nThen start the bot again.")
+
+
 def main() -> None:
     load_dotenv()
+    # Lets yt-dlp find the copy of Deno that pip installed next to this Python.
+    os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
     token, client_id = os.getenv("DISCORD_TOKEN", "").strip(), os.getenv("SPOTIFY_CLIENT_ID", "").strip()
     ffmpeg = os.getenv("FFMPEG_PATH", "").strip() or "ffmpeg"
     if not token or not client_id:
-        sys.exit("Fill in DISCORD_TOKEN and SPOTIFY_CLIENT_ID in your .env file first (see README).")
+        sys.exit("Fill in DISCORD_TOKEN and SPOTIFY_CLIENT_ID in your .env file first, or run start.py to be guided through it.")
     if not TOKEN_FILE.exists():
-        sys.exit("Spotify isn't connected yet. Run: python login.py")
+        sys.exit("Spotify isn't connected yet. Run start.py (or login.py).")
     if not shutil.which(ffmpeg):
-        sys.exit("ffmpeg wasn't found. Install it (see README) or set FFMPEG_PATH in .env.")
+        ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()  # the copy that pip installed
+    load_opus()
     if not (shutil.which("deno") or shutil.which("node")):
         print("Warning: neither Deno nor Node.js was found. YouTube audio will probably fail without one (see README).")
     try:

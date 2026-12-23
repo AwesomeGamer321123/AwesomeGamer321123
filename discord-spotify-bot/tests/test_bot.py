@@ -320,6 +320,34 @@ def test_helpers():
     assert len(commands.progress_bar(500, 200)) == 16
 
 
+async def test_expired_login_is_cleared(server):
+    sp, _, _, tok = server
+    sp.token["expires_at"] = 0
+    sp.token_url = sp.api + "/bad"
+    server[2].append((400, {"error": "invalid_grant"}, {}))
+    with pytest.raises(spotify.AuthError):
+        await sp.pause()
+    assert not tok.exists()
+
+
+def test_wizard(monkeypatch, tmp_path):
+    import setup_wizard as w
+    env, opened = tmp_path / ".env", []
+    answers = iter(["", "", "", "", "oops", "a" * 32, "", ""])
+    tokens = iter(["", "wrong", "abc.def-g_h"])
+    monkeypatch.setattr(w, "ENV", env)
+    monkeypatch.setattr(w, "TOKEN_FILE", tmp_path / "none")
+    monkeypatch.setattr(w.webbrowser, "open", opened.append)
+    monkeypatch.setattr("builtins.input", lambda p="": next(answers))
+    monkeypatch.setattr(w, "getpass", lambda p: next(tokens))
+    monkeypatch.setattr(w, "check_discord_token", lambda t: None if t == "wrong" else {"id": "42", "name": "Bot"})
+    monkeypatch.setattr(w.login, "main", lambda: opened.append("login"))
+    w.main()
+    assert w.dotenv_values(env) == {"DISCORD_TOKEN": "abc.def-g_h", "SPOTIFY_CLIENT_ID": "a" * 32}
+    assert "client_id=42" in opened[1] and opened[-1] == "login"
+    w.main()  # finished steps aren't asked again (only the Spotify login is still missing)
+
+
 def test_login_code():
     assert login.read_code("/callback?code=c&state=s", "s") == "c"
     for bad in ("/callback?code=c&state=x", "/callback?error=access_denied&state=s"):
